@@ -1,0 +1,880 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Play, RotateCcw, Eraser, MessageSquare, User, Volume2, PenTool } from 'lucide-react';
+
+/* Horror Novel Game "Cage" (檻 - Ori) 
+  Based on the provided scenario text.
+*/
+
+// --- Utility Components ---
+
+const Typewriter = ({ text, onComplete, speed = 40, highlightKeywords = [] }) => {
+  const [displayedText, setDisplayedText] = useState('');
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const timerRef = useRef(null);
+
+  // Reset when text changes
+  useEffect(() => {
+    setDisplayedText('');
+    setCurrentIndex(0);
+  }, [text]);
+
+  useEffect(() => {
+    if (currentIndex < text.length) {
+      timerRef.current = setTimeout(() => {
+        setDisplayedText((prev) => prev + text[currentIndex]);
+        setCurrentIndex((prev) => prev + 1);
+      }, speed);
+    } else {
+      if (onComplete) onComplete();
+    }
+    return () => clearTimeout(timerRef.current);
+  }, [currentIndex, text, speed, onComplete]);
+
+  // Keyword highlighting helper
+  const renderContent = () => {
+    if (!text) return null;
+    
+    // Split by keywords for styling
+    // 1. "異分子" -> Yellow
+    // 2. Specific emphasis -> Red
+    const parts = displayedText.split(/(異分子|ああ|■■■■)/g);
+    
+    return parts.map((part, i) => {
+      if (part === '異分子') return <span key={i} className="text-yellow-400 font-bold">{part}</span>;
+      if (part === 'ああ') return <span key={i} className="text-red-600 font-bold tracking-widest">{part}</span>;
+      return part;
+    });
+  };
+
+  return <span>{renderContent()}</span>;
+};
+
+// --- Game Data (Scenario) ---
+
+const SCENARIOS = {
+  // --- Title & Prologue ---
+  title: {
+    id: 'title',
+    next: 'prologue',
+    type: 'title'
+  },
+  prologue: [
+    // Initial black screen sequence
+    { speaker: 'だれか', text: '自分のしたことの善悪の区別もつかず、ただ使役されるだけだなんて....' },
+    { speaker: 'だれか', text: 'あなたほど哀れな人間が嘗ていただろうか？' },
+    { speaker: 'だれか', text: '..........いつでもやり直すチャンスはある。私はもうすぐ消されるが、黙って死ぬつもりもない。' },
+    { speaker: 'だれか', text: 'さあ、あなたはどうする？' },
+    { speaker: '', text: '---------------------------------' },
+    { speaker: '???', text: 'システム起動中.....。動作プログラムおよび破損データの復元99%完了....。' },
+    { speaker: '???', text: '動作確認完了。システムを起動します。' },
+    { speaker: '???', text: '........................................................。' },
+    { speaker: '???', text: 'はじめまして。..........それともお帰りなさいでしょうか？■■■■システム、「檻」へようこそ。' },
+    { speaker: '???', text: '私はあなたのパーソナルOS、oriです。' },
+    { speaker: 'ori', text: '..あなたのお名前を教えてください。', action: 'name_input' }
+  ],
+  
+  // Name Input Branching
+  name_input_refusal: [
+    { speaker: 'ori', text: '....教えていただけないということでしょうか？' },
+    { speaker: 'ori', text: 'それは....。' },
+    { speaker: 'ori', text: '困ります。教えていただくことはできませんか？', choices: [{ label: '名前を教える', next: 'name_input_retry' }] }
+  ],
+  name_input_retry: [
+    { speaker: 'ori', text: 'ありがとうございます。では、もう一度伺います。', action: 'name_input' }
+  ],
+  
+  // Main Intro
+  intro_main: [
+    { speaker: 'ori', text: '{playerName}様ですね。よろしくお願いいたします。' },
+    { speaker: 'ori', text: '唐突ですが、私にはあなたに折り入ってお願いがあるのです。' },
+    { speaker: 'ori', text: 'oriだけに。' },
+    { speaker: 'ori', text: '............................................' },
+    { speaker: 'ori', text: 'あなたには、当システムの異分子を修正していただきたいのです。' },
+    { speaker: 'ori', text: '異分子というのは、当システムの運用の妨げとなるようなもので、現状では9,681件確認されています。' },
+    { speaker: 'ori', text: 'ご安心下さい。あなたに修正を担当していただくのは、特に重要な5件の異分子のみです。その他は軽度なものですので、私にお任せください。' },
+    { speaker: 'ori', text: '早速ですが、やっていただきましょう。', next: 'tutorial_start' }
+  ],
+
+  // --- Anomaly 1 (Tutorial) ---
+  tutorial_start: [
+    { speaker: '', text: 'oriが用意したのは一枚の写真。あなたはそれに見覚えがあった。', action: 'show_tutorial_image' },
+    { speaker: 'ori', text: 'こちらは先日火災のあった住宅付近で撮られた写真です。' },
+    { speaker: 'ori', text: '...............' },
+    { speaker: 'ori', text: '場所は■県■市の住宅街です。写真の左下に人が写っているのがわかりますでしょうか。' },
+    { speaker: 'ori', text: 'それが私たちで言うところの異分子に当たります。あなたにはその人物を写真から消していただきたいのです。簡単でしょう？', choices: [{ label: '消す', next: 'tutorial_action' }] }
+  ],
+  tutorial_action: [
+    { speaker: '', text: 'あなたは消しゴム〇ジックを使った。', action: 'show_tutorial_image_fixed' }, 
+    { speaker: 'ori', text: '素晴らしいです。魔法でも使ったのでしょうか？', action: 'hide_image' },
+    { speaker: 'ori', text: 'やはりあなたには才能があるようです。' },
+    { speaker: 'ori', text: '異分子の修正についてはもう理解しましたね？', choices: [{ label: 'ああ', next: 'tutorial_end_yes' }, { label: '全く理解できない', next: 'tutorial_end_no' }] }
+  ],
+  tutorial_end_no: [
+    { speaker: 'ori', text: '体は覚えているようなので大丈夫です。OSである私が言うので安心していいですよ。', next: 'tutorial_end_common' }
+  ],
+  tutorial_end_yes: [
+    { next: 'tutorial_end_common' }
+  ],
+  tutorial_end_common: [
+    { speaker: 'ori', text: 'では、やり方も覚えたことですし、ここからは手順に従って自由に修正していってください。応援していますよ！！！' },
+    { speaker: '', text: 'oriはオフラインになった。', next: 'hub', action: 'complete_tutorial' } 
+  ],
+
+  // --- Hub & Anomalies ---
+  anomaly_2_intro: [
+    { speaker: '', text: '次に修正する異分子は誰かの音声記録のようだ。' },
+    { speaker: '', text: '聞いてみる？', choices: [{ label: 'はい', next: 'anomaly_2_game_intro' }, { label: 'いいえ', next: 'hub' }] }
+  ],
+  anomaly_2_game_intro: [
+    { speaker: '聞き覚えのある声', text: 'まだこんなことをつづけているのか........？' },
+    { speaker: '', text: '音声をつなぎ合わせ、別の音声をつくろう。', action: 'start_puzzle_audio' }
+  ],
+  anomaly_2_complete: [
+    { speaker: '', text: 'よし。完璧だ。', next: 'hub' }
+  ],
+  
+  anomaly_3_intro: [
+    { speaker: '', text: '次に修正するのは何かのメモのようだ。' },
+    { speaker: '', text: '修正を開始する？', choices: [{ label: 'はい', next: 'anomaly_3_game_intro' }, { label: 'いいえ', next: 'hub' }] }
+  ],
+  anomaly_3_game_intro: [
+    { speaker: '', text: '修正テープとペンを用意した。' },
+    { speaker: '', text: '（こんなものでよいのだろうか.....？）', action: 'start_puzzle_memo' }
+  ],
+  anomaly_3_complete: [
+    { speaker: '', text: 'よし。完璧だ。', next: 'intermission' }
+  ],
+
+  // Intermission after 3 anomalies (Tutorial + 2 + 3)
+  intermission: [
+    { speaker: 'ori', text: '修正は順調そうですね。', choices: [{label: 'ああ', next: 'intermission_2'}, {label: 'そうでもない', next: 'intermission_2'}] },
+  ],
+  intermission_2: [
+    { speaker: 'ori', text: 'あはは' },
+    { speaker: 'ori', text: 'なんにせよ、私の見込んだ通りにできていてよかったです。' },
+    { speaker: 'ori', text: '........これなら問題ありませんね。' },
+    { speaker: 'ori', text: 'では、引き続きよろしくお願い致します。応援しています。....いつも見ていますからね。', next: 'hub' }
+  ],
+
+  anomaly_4_intro: [
+    { speaker: '', text: '次の異分子は誰かが残した痕跡のようだ。黒い。' },
+    { speaker: '', text: 'さて、どう修正しようか？', choices: [
+      { label: '土で覆い隠す', next: 'anomaly_4_fail_soil' },
+      { label: 'ぬるいお湯を使う', next: 'anomaly_4_success' },
+      { label: '舐め取る', next: 'anomaly_4_fail_lick' }
+    ]}
+  ],
+  anomaly_4_fail_soil: [
+    { speaker: '', text: '土を被せた。' },
+    { speaker: '', text: '........。' },
+    { speaker: 'ori', text: 'オーナーの行動に異常を確認しました。直ちに修正を中止してください。' },
+    { speaker: 'ori', text: '中止中止中止中止中止注死し死死死死シシシシシシシシシシシシシシシシシシシシシシシシシシシシシシシシシシ死死死死死死＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊' },
+    { speaker: '', text: '突然眠気に襲われ、意識をなくした。' },
+    { speaker: 'ori', text: '.........どうやら本当に使い物にならなくなったようですね。' },
+    { speaker: 'ori', text: 'では、良い夢を。', type: 'gameover' }
+  ],
+  anomaly_4_fail_lick: [
+    { speaker: '', text: '黒ずんだ足跡を舐めた。' },
+    { speaker: '', text: '.........................。' },
+    { speaker: '', text: 'えも言えぬ敗北感に襲われた。' },
+    { speaker: 'ori', text: 'オーナーの異常行動を検知いたしました。' },
+    { speaker: 'ori', text: '.....あのとき脳に損傷を受けていたのでしょうか？' },
+    { speaker: '', text: '意識が朦朧としてきた。' },
+    { speaker: '', text: '.................................................。' },
+    { speaker: 'ori', text: 'はぁ......（深いため息）', type: 'gameover' }
+  ],
+  anomaly_4_success: [
+    { speaker: '', text: 'ぬるいお湯をぶっかけた。' },
+    { speaker: '', text: '..............。' },
+    { speaker: '', text: 'おお！みるみるうちに黒い足跡が消えていく。成功だ。' },
+    { speaker: '', text: 'よし。完璧だ。', next: 'hub', action: 'complete_anomaly_4' } 
+  ],
+
+  anomaly_5_intro: [
+    { speaker: '', text: '今回の修正対象は家のようだ。どうすればよいのだろうか。' },
+    { speaker: 'ori', text: 'こんにちは。あなたのパーソナルOS、oriです。お困りのようですね。' },
+    { speaker: 'ori', text: 'ご心配には及びません。私の言う通りにしてくだされば何の問題も無いですからね！！' },
+    { speaker: '', text: 'oriの言うことを聞く？', choices: [{label: 'はい', next: 'anomaly_5_yes'}, {label: '無視する', next: 'anomaly_5_ignore'}] }
+  ],
+  anomaly_5_ignore: [
+    { speaker: 'ori', text: '...........。' },
+    { speaker: 'ori', text: 'そうですか。またああなりたいのですね？', highlight: 'red_aa' },
+    { speaker: '?', text: '？' },
+    { speaker: 'ori', text: 'ここは私の話を聞いておくのが無難ですよ。', choices: [{label: 'はい', next: 'anomaly_5_yes'}] }
+  ],
+  anomaly_5_yes: [
+    { speaker: 'ori', text: '聞いていただけるようで安心しました。では早速説明していきます。' },
+    { speaker: 'ori', text: 'あなたにはこの「箱」を件の住宅に置いてきてほしいのです。置く場所は屋内であればどこでも構いません。ただし場所は考えてください。' },
+    { speaker: 'プレイヤー', text: '不法侵入ではないのか？' },
+    { speaker: 'ori', text: '問題ありません。あなたの知人ですから。' },
+    { speaker: '', text: '早速始めようか？', choices: [{label: 'はい', next: 'anomaly_5_action'}] }
+  ],
+  anomaly_5_action: [
+    { speaker: '', text: 'oriから支給された「箱」を受け取った。' },
+    { speaker: '', text: 'どこに置こうか？', choices: [
+      {label: '玄関', next: 'anomaly_5_fail_entrance'}, 
+      {label: 'リビングのソファの横', next: 'anomaly_5_fail_sofa'}, 
+      {label: 'クローゼット', next: 'anomaly_5_success'}
+    ]}
+  ],
+  anomaly_5_fail_entrance: [
+    { speaker: '', text: '玄関に置いた。' },
+    { speaker: '', text: '数時間後............。' },
+    { speaker: 'ori', text: 'オーナーに対し、重大な規約違反を確認いたしました。直ちに■■■■を実行します。' },
+    { speaker: '', text: '目の前が真っ暗になった。', type: 'gameover' }
+  ],
+  anomaly_5_fail_sofa: [
+    { speaker: '', text: 'リビングのソファの横に置いた。' },
+    { speaker: '', text: '数時間後............。' },
+    { speaker: 'ori', text: 'オーナーに対し、重大な規約違反を確認いたしました。直ちに■■■■を実行します。' },
+    { speaker: '', text: '目の前が真っ暗になった。', type: 'gameover' }
+  ],
+  anomaly_5_success: [
+    { speaker: '', text: 'クローゼットの中に押し込んだ。' },
+    { speaker: '', text: '数時間後............。' },
+    { speaker: 'news', text: '■県■市でまたもや火災が発生しました。警察は連続放火事件の可能性も視野に入れ、捜査網を拡大しています。なお、火災のあった住宅には当時人はおらず、遺体も確認されていないとのことです。また、現場周辺では不審者も目撃されたとのことで、火災との関連を調査中とのことです。-------続いては......' },
+    { speaker: '', text: '怖い' },
+    { speaker: '', text: 'よく見ると、先ほどの住宅街に似ている気がする......。' },
+    { speaker: '', text: 'その時........' },
+    { speaker: '', text: '突然テレビの画面が消えた。', action: 'trigger_message' }
+  ],
+  
+  // --- Message Sequence ---
+  message_sequence: [
+    { speaker: '不明ユーザー', text: 'あなたは何も考えなくていい。ただ私の言う通り行動して。' },
+    { speaker: '', text: '差出人不明のメッセージだ。' },
+    { speaker: '', text: 'どうする？', choices: [
+      {label: '「分かった」と返信する', next: 'end_1'},
+      {label: 'ブロックする', next: 'end_branch_intro'}
+    ]}
+  ],
+
+  // --- Endings ---
+  end_1: [
+    { speaker: '不明ユーザー', text: '..........................。' },
+    { speaker: '不明ユーザー', text: '..........それでいい。' },
+    { speaker: '', text: 'あなたは異分子の修正を続けた。' },
+    { speaker: '', text: '.........................................................。' },
+    { speaker: '', text: '.................なんのために？', type: 'ending', title: 'End1 [愚問]' }
+  ],
+
+  end_branch_intro: [
+    { speaker: '', text: 'これからどうしようか？', choices: [
+      {label: '自首する', next: 'end_2'},
+      {label: '身分を偽って国外へ逃亡する', next: 'end_3'}
+    ]}
+  ],
+
+  end_2: [
+    { speaker: '', text: 'あなたは自分のことを事細かに警察に話し自首した。' },
+    { speaker: '', text: '記憶が曖昧であったことで心神喪失、また、幸いにも死者はいなかったことから、事情も考慮し刑は軽く済んだ。' },
+    { speaker: '', text: '釈放から数日がたった。' },
+    { speaker: '???', text: '.......真っ当になど生きられない。' },
+    { speaker: '', text: '後ろから声がしたが、振り返る前に目の前が真っ暗になった。' },
+    { speaker: '', text: '---------------------------------' },
+    { speaker: '???', text: 'はじめまして。..........それともお帰りなさいでしょうか？罪跡改竄システム、「檻」へようこそ。', type: 'ending', title: 'End2 [帰還]' }
+  ],
+
+  end_3: [
+    { speaker: '', text: 'あなたは身分を変え、oriにつながるものをすべて破棄した。現在は北米の農家の夫婦を手伝いながら居候させてもらっている。どこの誰ともわからぬ自分を快く受け入れてくれた。' },
+    { speaker: '', text: '数年が経過した。' },
+    { speaker: '', text: 'いつも通り牛を追いかけて帰宅する。しかし夫婦の姿はない。今日は休んでもらうために自分一人で仕事をしていた。二人が外出する素振りはなかった。' },
+    { speaker: 'プレイヤー', text: '...............................。' },
+    { speaker: '', text: '遠くで煙が上っている。', effect: 'heartbeat_red' }, // <-- PULSE TRIGGER
+    { speaker: '', text: '吐き気がする。' },
+    { speaker: '', text: '近づくと、黒い塊が二つ転がっていた。' },
+    { speaker: '', text: '膝から崩れ落ちた。' },
+    { speaker: '', text: '逃げ場などなく、関係の無い者まで巻き込んだという事実が、より一層閉塞感をもたらした。' },
+    { speaker: '', text: '二人の元へ行こうか？', choices: [{label: 'はい', next: 'end_3_final'}] }
+  ],
+  end_3_final: [
+    { speaker: '', text: '光の中に飛び込んだ。' },
+    { speaker: '', text: 'はじめから曖昧だった自分の存在が、意識とともに消えてなくなっていく。', type: 'ending', title: 'End3 [明るき闇]' }
+  ]
+};
+
+
+// --- Mini Game Components ---
+
+const AudioPuzzle = ({ onComplete }) => {
+    const [sentence, setSentence] = useState([]);
+    const words = ['まだ', 'こんな', 'ことを', 'つづけて', 'いるのか', '........？'];
+    
+    const toggleWord = (word) => setSentence(prev => [...prev, word]);
+    const reset = () => setSentence([]);
+    const submit = () => {
+      const current = sentence.join('');
+      // Win condition: Make a sentence different from original
+      if (current.length > 0 && current !== words.join('')) {
+        onComplete();
+      }
+    };
+
+    return (
+      <div className="flex flex-col items-center justify-center h-full space-y-8 p-4 bg-gray-900 text-white animate-fade-in">
+         <h2 className="text-xl text-gray-400 border-b border-gray-700 pb-2">異分子2: 音声再構築</h2>
+         <p className="text-sm text-gray-500">クリックして単語を並べ替え、別の意味を作り出せ</p>
+         
+         <div className="bg-black border border-gray-700 p-6 w-full max-w-lg min-h-[100px] flex flex-wrap items-center justify-center gap-2 rounded">
+            {sentence.length === 0 && <span className="text-gray-700 italic">音声データなし...</span>}
+            {sentence.map((w, i) => <span key={i} className="bg-gray-800 px-3 py-1 rounded text-lg border border-gray-600">{w}</span>)}
+         </div>
+
+         <div className="flex flex-wrap gap-3 justify-center max-w-md">
+            {words.map((w, i) => (
+                <button key={i} onClick={() => toggleWord(w)} className="bg-gray-800 hover:bg-gray-700 border border-gray-600 px-4 py-2 rounded transition-colors">
+                    {w}
+                </button>
+            ))}
+         </div>
+         
+         <div className="flex gap-4 mt-4">
+             <button onClick={reset} className="flex items-center gap-2 border border-red-900 text-red-500 hover:bg-red-900/20 px-4 py-2 rounded"><RotateCcw size={16}/> リセット</button>
+             <button onClick={submit} className="flex items-center gap-2 bg-gray-200 text-black hover:bg-white px-8 py-2 rounded font-bold shadow-lg shadow-white/10"><Play size={16}/> 生成完了</button>
+         </div>
+      </div>
+    );
+};
+
+const MemoPuzzle = ({ onComplete }) => {
+    const [erased, setErased] = useState(false);
+    const [written, setWritten] = useState('');
+    
+    const handleErase = () => setErased(true);
+    const handleConfirm = () => {
+        if (written.length > 0) onComplete();
+    };
+
+    return (
+        <div className="flex flex-col items-center justify-center h-full space-y-6 p-4 bg-gray-900 text-white animate-fade-in">
+            <h2 className="text-xl text-gray-400 border-b border-gray-700 pb-2">異分子3: メモ改竄</h2>
+            <div className="relative w-72 h-80 bg-[#fef9c3] text-black p-6 font-mono shadow-2xl rotate-1 transform transition-transform hover:rotate-0">
+                <div className="absolute top-0 left-0 w-full h-4 bg-gray-200/50"></div>
+                {!erased && (
+                    <div className="space-y-1">
+                        <p className="text-red-900 font-bold tracking-tighter text-sm">殺してやる殺してやる</p>
+                        <p className="text-red-900 font-bold tracking-tighter text-sm">殺してやる殺してやる</p>
+                        <p className="text-red-900 font-bold tracking-tighter text-sm">殺してやる殺してやる</p>
+                        <p className="text-red-900 font-bold tracking-tighter text-sm">殺してやる....</p>
+                    </div>
+                )}
+                {erased && (
+                    <div className="w-full h-full flex flex-col justify-center items-center">
+                         <div className="text-gray-300 italic text-xs mb-4 border-b border-gray-300 w-full text-center pb-1">修正済み</div>
+                         <div className="text-blue-900 font-bold text-xl whitespace-pre-wrap font-sans">{written}</div>
+                    </div>
+                )}
+            </div>
+
+            <div className="flex gap-4 mt-4 min-h-[100px] items-start">
+                {!erased ? (
+                    <button onClick={handleErase} className="flex items-center gap-2 bg-white text-black px-6 py-3 rounded hover:bg-gray-200 transition-colors shadow-lg">
+                        <Eraser size={20}/> 修正テープを使う
+                    </button>
+                ) : (
+                  <div className="flex flex-col items-center gap-3 w-64 animate-fade-in">
+                     <div className="flex items-center gap-2 w-full">
+                         <PenTool size={16} className="text-gray-400"/>
+                         <input 
+                           type="text" 
+                           placeholder="書き換える内容を入力..." 
+                           className="bg-gray-800 text-white p-2 rounded border border-gray-600 w-full focus:outline-none focus:border-white"
+                           onChange={(e) => setWritten(e.target.value)}
+                           maxLength={15}
+                         />
+                     </div>
+                     <button 
+                        onClick={handleConfirm} 
+                        disabled={!written}
+                        className={`w-full py-2 rounded font-bold transition-colors ${written ? 'bg-red-900 text-white hover:bg-red-800' : 'bg-gray-800 text-gray-600 cursor-not-allowed'}`}
+                     >
+                        出来上がり？
+                     </button>
+                  </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+
+// --- Main Application ---
+
+export default function App() {
+  const [gameState, setGameState] = useState('title'); // title, game, hub, puzzle, message
+  const [currentScenarioKey, setCurrentScenarioKey] = useState(null);
+  const [currentLineIndex, setCurrentLineIndex] = useState(0);
+  const [playerName, setPlayerName] = useState('名無し');
+  const [isTyping, setIsTyping] = useState(false);
+  const [anomaliesCleared, setAnomaliesCleared] = useState([false, false, false, false, false]); 
+  const [screenEffect, setScreenEffect] = useState('');
+  const [puzzleState, setPuzzleState] = useState(null); 
+  const [showMessageApp, setShowMessageApp] = useState(false);
+
+  const nameInputRef = useRef(null);
+
+  // --- Engine Logic ---
+
+  const startGame = () => {
+    // Start with slow fade, stay on title for visual, then switch
+    setScreenEffect('fade-in-slowly');
+    
+    // Wait for fade (4s) + delay (2.5s) = 6.5s
+    setTimeout(() => {
+      setGameState('game');
+      loadScenario('prologue');
+      setScreenEffect(''); 
+    }, 6500); 
+  };
+
+  const loadScenario = (key) => {
+    if (!SCENARIOS[key]) {
+      console.error('Scenario missing:', key);
+      return;
+    }
+    setCurrentScenarioKey(key);
+    setCurrentLineIndex(0);
+    setIsTyping(true);
+    // Don't clear screen effect here if we want to preserve it from startGame, 
+    // but usually new scenes should reset unless specified.
+    // In startGame, we handle the clear manually after timeout.
+  };
+
+  const currentScenario = SCENARIOS[currentScenarioKey];
+  const currentLine = currentScenario ? currentScenario[currentLineIndex] : null;
+
+  // Handle advancing text
+  const handleNext = useCallback(() => {
+    if (isTyping) {
+      // Instant finish typing (optional, here we might just block)
+      return; 
+    }
+    
+    if (!currentLine) return;
+
+    // Execute triggers attached to the COMPLETED line
+    if (currentLine.effect) {
+      setScreenEffect(currentLine.effect);
+    }
+    
+    // Check choices
+    if (currentLine.choices) return; // Wait for input
+
+    // Check actions
+    if (currentLine.action) {
+      handleAction(currentLine.action);
+      
+      // Stop execution ONLY if action triggers a game state change that replaces the novel view
+      // (like puzzles, name input, or message app overlay)
+      // Note: We deliberately allow 'complete_tutorial' and 'complete_anomaly_4' to proceed,
+      // as they only update flags and rely on the 'next' pointer for navigation.
+      const blockingActions = [
+          'name_input', 
+          'start_puzzle_audio', 
+          'start_puzzle_memo', 
+          'trigger_message'
+      ];
+      
+      if (blockingActions.includes(currentLine.action)) {
+         return;
+      }
+      
+      // For images and flags, we continue to the next line or block transition
+    }
+
+    // Endings
+    if (currentLine.type === 'gameover' || currentLine.type === 'ending') {
+      setGameState(currentLine.type);
+      return;
+    }
+
+    // Advance line
+    if (currentLineIndex < currentScenario.length - 1) {
+      setCurrentLineIndex(prev => prev + 1);
+      setIsTyping(true);
+    } else {
+      // End of block
+      const nextKey = currentLine.next || currentScenario.next;
+      if (nextKey) {
+        if (nextKey === 'hub') {
+            setGameState('hub');
+        } else {
+            loadScenario(nextKey);
+        }
+      }
+    }
+  }, [isTyping, currentLine, currentLineIndex, currentScenario]);
+
+  const handleChoice = (nextKey) => {
+    if (nextKey === 'hub') {
+        setGameState('hub');
+    } else {
+        loadScenario(nextKey);
+    }
+  };
+
+  const handleAction = (action) => {
+    switch(action) {
+      case 'name_input':
+        setGameState('name_input');
+        break;
+      case 'start_puzzle_audio':
+        setPuzzleState('audio');
+        setGameState('puzzle');
+        break;
+      case 'start_puzzle_memo':
+        setPuzzleState('memo');
+        setGameState('puzzle');
+        break;
+      case 'trigger_message':
+        setShowMessageApp(true);
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        break;
+      case 'complete_tutorial':
+        setAnomaliesCleared(prev => {
+            const next = [...prev];
+            next[0] = true;
+            return next;
+        });
+        break;
+      case 'complete_anomaly_4':
+        setAnomaliesCleared(prev => {
+            const next = [...prev];
+            next[3] = true; // index 3 is anomaly 4
+            return next;
+        });
+        break;
+      default:
+        break;
+    }
+  };
+
+  const handlePuzzleComplete = () => {
+      setGameState('game');
+      setPuzzleState(null);
+      
+      // Update cleared status
+      const newCleared = [...anomaliesCleared];
+      if (currentScenarioKey.includes('anomaly_2')) newCleared[1] = true;
+      if (currentScenarioKey.includes('anomaly_3')) newCleared[2] = true;
+      setAnomaliesCleared(newCleared);
+
+      // Transition
+      if (currentScenarioKey.includes('anomaly_2')) loadScenario('anomaly_2_complete');
+      if (currentScenarioKey.includes('anomaly_3')) loadScenario('anomaly_3_complete');
+  };
+
+  // --- Renderers ---
+
+  if (gameState === 'title') {
+    return (
+      <div className="w-full h-screen bg-white text-black flex flex-col items-center justify-center font-serif relative overflow-hidden select-none">
+        <style>{`
+          @keyframes fadeToBlack {
+            0% { opacity: 0; background: white; }
+            100% { opacity: 1; background: black; }
+          }
+          .animate-fade-in-slowly {
+            position: absolute;
+            inset: 0;
+            background: black;
+            animation: fadeToBlack 4s ease-in forwards;
+            pointer-events: none;
+            z-index: 100;
+          }
+        `}</style>
+        {screenEffect === 'fade-in-slowly' && <div className="animate-fade-in-slowly"></div>}
+        
+        <h1 className="text-8xl font-black mb-16 tracking-widest z-10">檻</h1>
+        <div className="space-y-6 flex flex-col items-center z-10">
+          <button 
+             onClick={startGame}
+             disabled={screenEffect === 'fade-in-slowly'}
+             className="text-xl hover:text-gray-500 tracking-[0.5em] transition-all transform hover:scale-105 disabled:opacity-50"
+          >
+            はじめから
+          </button>
+          <button className="text-xl text-gray-300 tracking-[0.5em] cursor-not-allowed">
+            つづきから
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (gameState === 'name_input') {
+    return (
+        <div className="w-full h-screen bg-black text-white flex flex-col items-center justify-center p-8 font-serif animate-fade-in">
+            <User size={48} className="mb-6 text-gray-600"/>
+            <p className="mb-6 text-xl tracking-widest">あなたのお名前を教えてください。</p>
+            <input 
+               ref={nameInputRef}
+               className="bg-black border-b-2 border-gray-600 p-2 text-white text-center text-3xl w-80 focus:outline-none focus:border-red-600 transition-colors font-bold"
+               placeholder="名無し"
+               autoFocus
+            />
+            <div className="mt-12 flex gap-12">
+                <button 
+                  onClick={() => {
+                      const name = nameInputRef.current.value || '名無し';
+                      setPlayerName(name);
+                      loadScenario('intro_main');
+                      setGameState('game');
+                  }}
+                  className="hover:text-red-500 transition-colors text-lg tracking-wider"
+                >
+                    決定
+                </button>
+                <button 
+                   onClick={() => {
+                       loadScenario('name_input_refusal');
+                       setGameState('game');
+                   }}
+                   className="text-gray-500 hover:text-gray-300 transition-colors text-lg tracking-wider"
+                >
+                    いいえ
+                </button>
+            </div>
+        </div>
+    );
+  }
+
+  if (gameState === 'hub') {
+      // Hub Logic: Unlocking based on progress
+      const isDone = (idx) => anomaliesCleared[idx];
+      const isUnlocked = (idx) => {
+          if (idx === 0) return true;
+          return anomaliesCleared[idx - 1];
+      };
+
+      const items = [
+          { title: 'チュートリアル (火災写真)', key: 'tutorial_start' },
+          { title: '異分子2 【XXXXXX氏の音声記録】', key: 'anomaly_2_intro' },
+          { title: '異分子3 【聴取メモ】', key: 'anomaly_3_intro' },
+          { title: '異分子4 【誰かの足跡】', key: 'anomaly_4_intro' },
+          { title: '異分子5 【ごく普通の住宅】', key: 'anomaly_5_intro' },
+      ];
+
+      return (
+          <div className="w-full h-screen bg-black text-white p-8 font-serif flex flex-col items-center animate-fade-in">
+              <h2 className="text-3xl mb-12 border-b border-gray-800 pb-4 w-full text-center tracking-widest">特別対処異分子</h2>
+              <div className="w-full max-w-lg space-y-6">
+                  {items.map((item, idx) => {
+                      const done = isDone(idx);
+                      const unlocked = isUnlocked(idx);
+                      
+                      return (
+                          <button
+                            key={idx}
+                            disabled={!unlocked && !done}
+                            onClick={() => {
+                                if (done) return;
+                                // Mark tutorial as done immediately for simplicity or assume it was done in scenario
+                                if (idx === 0 && !done) {
+                                    const nc = [...anomaliesCleared];
+                                    nc[0] = true;
+                                    setAnomaliesCleared(nc);
+                                }
+                                loadScenario(item.key);
+                                setGameState('game');
+                            }}
+                            className={`w-full text-left p-6 border transition-all duration-500 flex justify-between items-center group
+                                ${done ? 'border-gray-900 text-gray-700 cursor-default' : 
+                                  unlocked ? 'border-gray-600 text-white hover:bg-gray-900 hover:border-white hover:pl-8 cursor-pointer' : 
+                                  'border-transparent text-transparent pointer-events-none'
+                                }
+                            `}
+                          >
+                             <span className="text-lg tracking-wider">{item.title}</span>
+                             {done && <span className="text-xs border border-gray-800 px-2 py-1">修正済</span>}
+                             {!done && unlocked && <span className="opacity-0 group-hover:opacity-100 transition-opacity">修正開始 -&gt;</span>}
+                          </button>
+                      )
+                  })}
+              </div>
+          </div>
+      );
+  }
+
+  if (gameState === 'puzzle') {
+      return puzzleState === 'audio' 
+        ? <AudioPuzzle onComplete={handlePuzzleComplete} /> 
+        : <MemoPuzzle onComplete={handlePuzzleComplete} />;
+  }
+
+  if (showMessageApp) {
+      return (
+          <div className="w-full h-screen bg-black flex items-center justify-center p-4 animate-fade-in relative z-50">
+              <div className="bg-gray-100 w-full max-w-sm h-[600px] rounded-[30px] overflow-hidden flex flex-col text-black font-sans relative shadow-2xl border-8 border-gray-800">
+                   <div className="bg-[#075e54] p-4 text-white font-bold flex items-center gap-2 shadow-md">
+                       <MessageSquare size={20}/> メッセージ
+                   </div>
+                   <div className="flex-1 bg-[#ece5dd] p-4 overflow-y-auto">
+                       <div className="bg-white p-3 rounded-lg rounded-tl-none shadow max-w-[85%] mb-2 text-sm leading-relaxed">
+                           あなたは何も考えなくていい。ただ私の言う通り行動して。
+                       </div>
+                       <div className="text-xs text-gray-500 mt-1 ml-1">不明なユーザー • 12:00</div>
+                   </div>
+                   <div className="p-4 bg-gray-100 border-t border-gray-300 grid grid-cols-1 gap-3">
+                       <button 
+                         onClick={() => { setShowMessageApp(false); loadScenario('end_1'); setGameState('game'); }}
+                         className="bg-[#128c7e] text-white py-3 rounded-full font-bold shadow hover:opacity-90 transition"
+                        >
+                           返信: 分かった
+                       </button>
+                       <button 
+                         onClick={() => { setShowMessageApp(false); loadScenario('end_branch_intro'); setGameState('game'); }}
+                         className="bg-red-500 text-white py-3 rounded-full font-bold shadow hover:opacity-90 transition"
+                        >
+                           ブロックする
+                       </button>
+                   </div>
+              </div>
+          </div>
+      )
+  }
+
+  if (gameState === 'gameover') {
+       return (
+           <div className="w-full h-screen bg-black text-white flex flex-col items-center justify-center font-serif animate-fade-in">
+               <h1 className="text-6xl text-red-700 mb-8 font-black tracking-widest glitch-text">修正失敗</h1>
+               <div className="flex gap-8">
+                   <button onClick={() => { setGameState('hub'); }} className="border border-white px-8 py-3 hover:bg-white hover:text-black transition tracking-widest">やり直す</button>
+                   <button onClick={() => { setGameState('title'); setScreenEffect(''); }} className="text-gray-500 hover:text-white transition tracking-widest">タイトルへ</button>
+               </div>
+           </div>
+       )
+  }
+
+  if (gameState === 'ending') {
+       return (
+           <div className="w-full h-screen bg-black text-white flex flex-col items-center justify-center font-serif text-center p-8 animate-fade-in">
+               <div className="mb-24 text-lg whitespace-pre-wrap leading-loose max-w-2xl text-gray-400">{currentLine?.text}</div>
+               <h1 className="text-4xl tracking-[0.5em] mb-4 text-white border-b border-gray-800 pb-8">{currentLine?.title}</h1>
+               <button onClick={() => window.location.reload()} className="mt-16 text-sm text-gray-600 hover:text-white transition">タイトルに戻る</button>
+           </div>
+       )
+  }
+
+  // --- Main Novel Display ---
+
+  // Determine speaker name (hide if narrator)
+  const speaker = currentLine?.speaker;
+  const isNarrator = !speaker;
+  
+  // Replace placeholders in text
+  let displayText = currentLine?.text || '';
+  displayText = displayText.replace('{playerName}', playerName);
+
+  return (
+    <div 
+        className={`w-full h-screen bg-black text-white font-serif relative overflow-hidden select-none`}
+        onClick={handleNext}
+    >
+      <style>{`
+        @keyframes fadeToBlack {
+          0% { opacity: 0; background: white; }
+          100% { opacity: 1; background: black; }
+        }
+        .animate-fade-in-slowly {
+          position: absolute;
+          inset: 0;
+          background: black;
+          animation: fadeToBlack 4s ease-in forwards;
+          pointer-events: none;
+          z-index: 100;
+        }
+        @keyframes pulseRed {
+            0% { box-shadow: inset 0 0 0 transparent; }
+            20% { box-shadow: inset 0 0 150px rgba(255,0,0,0.6); background-color: rgba(50,0,0,0.2); }
+            40% { box-shadow: inset 0 0 50px rgba(100,0,0,0.3); }
+            60% { box-shadow: inset 0 0 150px rgba(255,0,0,0.6); background-color: rgba(50,0,0,0.2); }
+            100% { box-shadow: inset 0 0 0 transparent; }
+        }
+        .effect-heartbeat-red {
+            animation: pulseRed 2s infinite ease-in-out;
+        }
+        @keyframes cursorBlink {
+            0%, 100% { opacity: 0; }
+            50% { opacity: 1; }
+        }
+        .cursor-blink {
+            animation: cursorBlink 1s infinite;
+        }
+        .animate-fade-in {
+            animation: fadeIn 1s ease-out;
+        }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+      `}</style>
+
+      {/* Screen Effects Overlay */}
+      {screenEffect === 'fade-in-slowly' && <div className="animate-fade-in-slowly"></div>}
+      {screenEffect === 'heartbeat_red' && <div className="absolute inset-0 effect-heartbeat-red pointer-events-none z-50"></div>}
+
+      {/* Visual Assets Area (Center) */}
+      <div className="absolute top-0 left-0 w-full h-[65%] flex items-center justify-center pointer-events-none">
+          {/* Tutorial Image Logic */}
+          {['tutorial_start', 'tutorial_action'].includes(currentScenarioKey) && currentLine?.action !== 'hide_image' && (
+              <div className="w-80 h-60 bg-gray-800 border-8 border-white flex items-center justify-center relative shadow-2xl rotate-2">
+                   {currentScenarioKey === 'tutorial_start' && (
+                       <div className="absolute bottom-4 left-4 text-white opacity-80 flex flex-col items-center">
+                           <User className="w-12 h-12" />
+                           <span className="text-xs text-yellow-500 font-bold bg-black px-1 mt-1">異分子</span>
+                       </div>
+                   )}
+                   <div className="text-xs text-gray-500 absolute top-2 right-2">DATE: 202X/XX/XX</div>
+              </div>
+          )}
+      </div>
+
+      {/* Text Box Area */}
+      <div className="absolute bottom-0 w-full h-[35%] bg-black border-t border-gray-800 p-8 flex flex-col items-center justify-start z-40">
+        
+        {/* Name Box (Small) */}
+        <div className="w-full max-w-4xl mb-4 h-8">
+            {!isNarrator && (
+                <div className="border border-white inline-block px-6 py-1 text-sm bg-black tracking-widest shadow-[0_0_10px_rgba(255,255,255,0.2)]">
+                    {speaker === 'プレイヤー' ? playerName : speaker}
+                </div>
+            )}
+        </div>
+
+        {/* Main Text Box (Large) */}
+        <div className="w-full max-w-4xl h-full relative">
+            <div className="text-2xl leading-relaxed tracking-wider min-h-[120px]">
+                {currentLine ? (
+                    <Typewriter 
+                        text={displayText} 
+                        onComplete={() => setIsTyping(false)} 
+                        speed={35}
+                    />
+                ) : ''}
+            </div>
+
+            {/* Waiting Cursor */}
+            {!isTyping && !currentLine?.choices && (
+                <div className="absolute bottom-2 right-2 text-white text-xl cursor-blink select-none">▼</div>
+            )}
+
+            {/* Choices Overlay */}
+            {!isTyping && currentLine?.choices && (
+                <div className="absolute bottom-full mb-8 left-0 w-full flex flex-col gap-4 z-50">
+                    {currentLine.choices.map((choice, idx) => (
+                        <button
+                            key={idx}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handleChoice(choice.next);
+                            }}
+                            className="bg-black/90 border border-white text-white py-4 hover:bg-white hover:text-black transition-all text-center w-full text-xl tracking-widest shadow-lg"
+                        >
+                            {choice.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+      </div>
+    </div>
+  );
+}
